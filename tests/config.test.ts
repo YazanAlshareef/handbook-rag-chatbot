@@ -16,7 +16,9 @@ test("provider: explicit setting wins; a key alone needs a shipped gemini index"
     process.env.LLM_PROVIDER = "gemini";
     assert.equal(providerName(), "gemini");
   } finally {
-    for (const [name, v] of [["LLM_PROVIDER", keep.p], ["GEMINI_API_KEY", keep.k]] as const)
-      v === undefined ? delete process.env[name] : (process.env[name] = v);
+    for (const [name, v] of [["LLM_PROVIDER", keep.p], ["GEMINI_API_KEY", keep.k]] as const) {
+      if (v === undefined) delete process.env[name];
+      else process.env[name] = v;
+    }
   }
 });
