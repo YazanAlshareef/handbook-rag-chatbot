@@ -30,7 +30,7 @@ Open http://localhost:3000. With no `.env.local` it runs in demo mode, which nee
 ```mermaid
 flowchart LR
   A[Markdown pages in data/docs] -->|clean and chunk| B[Chunks]
-  B -->|embed| C[(SQLite + sqlite-vec index)]
+  B -->|embed| C[(JSON index, in memory)]
   Q[Question] -->|embed| S{Top 4 chunks}
   C --> S
   S -->|best score below threshold| R[Refuse]
@@ -41,7 +41,7 @@ flowchart LR
 
 1. **Clean and chunk** (`lib/chunk.ts`). I strip front matter and template tags, keep the heading structure, then split by heading, paragraph and sentence. Chunks are at most 900 characters (about 200 tokens), with 150 characters of overlap inside a section. Chunks under 40 characters are dropped because they were link-only stubs like "See InSite page." I picked these sizes by reasoning, not by experiment.
 2. **Embed** (`lib/llm.ts`). This is the only file that knows which model provider is in use. `LLM_PROVIDER` is `gemini` or `fixture`.
-3. **Store** (`lib/store.ts`). SQLite with the `sqlite-vec` extension, through Node's built-in `node:sqlite`, using cosine distance.
+3. **Store** (`lib/store.ts`). A JSON file per provider (chunk text plus base64 float32 vectors), loaded into memory and searched by brute-force cosine similarity. No native code.
 4. **Retrieve and answer** (`lib/rag.ts`). The top 4 chunks go to the model. If the best score is under the threshold, the app refuses without calling the model. The model must cite passages as `[n]`, and the page shows only the passages the answer cites with a valid `[n]`. An empty answer, the refusal sentence, or an answer with no valid marker all count as a refusal, since I can't check that last kind against any passage.
 5. **Serve** (`app/api/ask/route.ts`, `app/page.tsx`). A Next.js route and a chat page.
 
@@ -62,6 +62,31 @@ The corpus is 12 pages of the [GSA-TTS handbook](https://github.com/GSA-TTS/hand
 - Licence: a US government work, public domain in the US. The repo also carries CC0 1.0, and a copy is in `data/docs/LICENSE-CC0.md`.
 - I cleaned the markdown (front matter, Jekyll tags, link syntax) and left the wording alone.
 
+## Live demo
+
+Runs on Vercel serverless with no database and no native code. There is no live URL yet.
+
+Deploy as a Demo (no key needed):
+
+1. Import the repo in Vercel. Framework preset: Next.js. Node 22 or newer.
+2. Deploy. The committed `data/index.fixture.json` ships with `/api/ask`. The page shows "Demo mode (no key)".
+
+Switch to live Gemini (optional):
+
+1. Locally, with `GEMINI_API_KEY` in `.env.local` and `LLM_PROVIDER=gemini`, run `npm run ingest`. It writes `data/index.gemini.json`.
+2. Commit that file. It holds only public-domain handbook text and vectors, no key.
+3. In the Vercel project settings, add the env var `GEMINI_API_KEY`. Leave `LLM_PROVIDER` unset: the app uses Gemini when the key and the index file both exist, and the page badge changes to "Live".
+4. Optional: `RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_PER_DAY`, `RAG_MIN_SCORE`.
+
+The key is read only in server code (`lib/llm.ts`). After a build, `.next/static` contains no `GEMINI_API_KEY`, `AIza` or `genai` string.
+
+Limits on the demo:
+
+- The live Gemini path is not run with a live key. The 0.6 Gemini threshold is an uncalibrated guess.
+- Rate limiting is in memory: 10 questions per minute per IP and 500 per day in total, counted per serverless instance, so it resets on cold starts and instances do not share counts. It slows casual abuse. Use a shared store such as Redis for a hard limit.
+- Questions are capped at 500 characters and request bodies at 4 KB.
+- Demo mode answers are extractive and lexical, so paraphrased questions are often refused.
+
 ## Using Gemini
 
 1. Copy `.env.example` to `.env.local`.
@@ -70,7 +95,7 @@ The corpus is 12 pages of the [GSA-TTS handbook](https://github.com/GSA-TTS/hand
 4. Run `npm run dev`.
 5. Run `npm run eval` and read the threshold sweep at the end. Set `RAG_MIN_SCORE` from that, not from my default of 0.6. The sweep uses only the 10 questions marked `"split": "tune"`. Read the "test split" numbers afterwards so the threshold isn't judged on the questions that chose it.
 
-`data/index.gemini.db` is git-ignored, so it is not in the repo. When you deploy (for example to Vercel), set the same variables in the host's project settings and build the index at deploy time with `npm run ingest`, or remove the ignore rule and commit the file. Without the index the route fails on every request.
+`data/index.gemini.json` is not in the repo until you build and commit it (see Live demo). Without it the app stays in demo mode.
 
 Other commands:
 
@@ -78,7 +103,7 @@ Other commands:
 npm run ask -- "How many weeks of FMLA?" --dry-run   # one question from the terminal
 npm run ingest -- --dry-run                          # rebuild the offline index
 npm run eval -- --dry-run                            # run the 40 eval questions
-npm test                                             # 22 tests
+npm test                                             # 27 tests
 npm run lint
 npm run build
 ```
@@ -87,7 +112,7 @@ GitHub Actions runs lint, tests and build on every push (`.github/workflows/ci.y
 
 ## Demo mode
 
-`LLM_PROVIDER=fixture` is the default. It is a local stand-in: hashed word and word-pair vectors for retrieval, and an extractive answer that quotes the two best-matching sentences. The index is committed (`data/index.fixture.db`), so the demo and the tests work offline. The matching is lexical, so it misses paraphrases: "My dad passed away" does not find "bereavement". The page labels these answers "offline demo".
+`LLM_PROVIDER=fixture` is the default whenever there is no `GEMINI_API_KEY` or no `data/index.gemini.json`. It is a local stand-in: hashed word and word-pair vectors for retrieval, and an extractive answer that quotes the two best-matching sentences. The index is committed (`data/index.fixture.json`), so the demo and the tests work offline. The matching is lexical, so it misses paraphrases: "My dad passed away" does not find "bereavement". The page shows a "Demo mode (no key)" badge.
 
 ## Evaluation
 
@@ -116,15 +141,15 @@ It's a weak result. The offline stand-in is lexical and extractive, so it sets a
 - **Stub chunks.** After stripping links, some chunks were just "See InSite page." and polluted retrieval. I added the 40-character minimum.
 - **Threshold too low.** My first fixture threshold (0.2) let a World Cup question through at a score of 0.31. The eval sweep gave me 0.3.
 - **`&amp;` in titles.** A citation showed "Logging in &amp; Networks". Titles are now decoded when parsed.
-- **Windows file lock.** A running `next start` holds `data/index.fixture.db` open, so `npm run ingest` fails with `EPERM` until the server stops.
-- **Next.js config.** This Next.js version rejects `runtime` and `dynamic` route exports when `cacheComponents` is on, so the route uses neither. `sqlite-vec` is a native extension, so I marked it as an external package and included the index files in the route's build output.
+- **sqlite-vec on Vercel.** The build trace of `/api/ask` (`.next/server/app/api/ask/route.js.nft.json`) lists `sqlite-vec/index.mjs` but not the platform binary (`vec0.dll` here, `vec0.so` on Linux). The package finds that binary with a computed `require.resolve`, which the tracer cannot follow, so the function would ship without it. I replaced the SQLite index with a JSON file and in-memory search. The eval output is byte-identical before and after.
+- **Next.js config.** This Next.js version rejects `runtime` and `dynamic` route exports when `cacheComponents` is on, so the route uses neither. The index files are included in the route's build output with `outputFileTracingIncludes`.
 - **Demo suggestion.** One of the suggested questions on the page (parking policy) scored 0.303 against the 0.3 threshold, so the demo answered it instead of refusing. I replaced it with an off-topic question.
 - **Retry and daily cap.** On review I found that the Gemini retry never retried a timeout (only 429 and 5xx), and that malformed requests used up the daily cap. Both are fixed and tested.
 
 ## Limits
 
 - Not run with a live key. Live answer quality, citation behaviour and the Gemini threshold are untested.
-- Not deployed. I haven't tested the `sqlite-vec` binary on Vercel's Linux runtime.
+- Not deployed. I have not run it on Vercel. The JSON index removes the native binary, but the real deploy is untested.
 - The rate limit is in memory, per server instance, and keyed on `x-forwarded-for`. On serverless each instance counts alone, and a caller can forge the header when no proxy sits in front. It slows abuse and does not stop it. A second cap, `RATE_LIMIT_PER_DAY` (default 500, also in memory per instance), limits total questions even when callers rotate the header.
 - No conversation memory. Each question stands alone.
 - Retrieval takes the top 4 chunks only, so a question that needs facts from many pages may get a partial answer.

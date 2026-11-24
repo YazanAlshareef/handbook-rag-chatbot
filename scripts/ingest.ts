@@ -1,4 +1,4 @@
-// npm run ingest            -> builds data/index.<provider>.db from data/docs/*.md
+// npm run ingest            -> builds data/index.<provider>.json from data/docs/*.md
 // npm run ingest -- --dry-run -> same, but with the offline fixture provider (no key)
 import fs from "node:fs";
 import path from "node:path";
@@ -6,7 +6,7 @@ import { chunkDoc, embedText, parseDoc } from "../lib/chunk";
 import { providerName } from "../lib/config";
 import { getProvider } from "../lib/llm";
 import { indexPath } from "../lib/rag";
-import { addChunks, createStore } from "../lib/store";
+import { writeStore } from "../lib/store";
 
 async function main() {
   if (process.argv.includes("--dry-run")) process.env.LLM_PROVIDER = "fixture";
@@ -24,10 +24,7 @@ async function main() {
   const vectors = await provider.embed(chunks.map(embedText), "doc");
 
   const out = indexPath(name);
-  fs.rmSync(out, { force: true });
-  const db = createStore(out, provider.dim, name);
-  addChunks(db, chunks, vectors);
-  db.close();
+  writeStore(out, provider.dim, name, chunks, vectors);
   console.log(`wrote ${path.relative(process.cwd(), out)} (provider: ${name}, dim ${provider.dim})`);
 }
 

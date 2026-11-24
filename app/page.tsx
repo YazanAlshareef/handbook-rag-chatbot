@@ -20,6 +20,14 @@ export default function Page() {
   const input = useRef<HTMLInputElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const nextId = useRef(1);
+  const [mode, setMode] = useState<"live" | "demo" | null>(null);
+
+  useEffect(() => {
+    fetch("/api/ask")
+      .then((r) => r.json())
+      .then((d) => setMode(d.mode === "live" ? "live" : "demo"))
+      .catch(() => setMode(null));
+  }, []);
 
   useEffect(() => {
     input.current?.focus();
@@ -65,8 +73,18 @@ export default function Page() {
   return (
     <div className="mx-auto flex min-h-screen max-w-3xl flex-col px-5">
       <header className="border-b-2 border-ink pt-10 pb-4">
-        <p className="font-mono text-xs uppercase tracking-[0.2em] text-soft">Ask a document set</p>
-        <h1 className="text-5xl font-semibold leading-none tracking-tight">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="font-mono text-xs uppercase tracking-[0.2em] text-soft">Ask a document set</p>
+          {mode && (
+            <p
+              className="border border-ink px-2 py-0.5 font-mono text-xs uppercase tracking-widest"
+              title={mode === "live" ? "Answers come from Gemini" : "No model key: offline extractive answers"}
+            >
+              {mode === "live" ? "Live" : "Demo mode (no key)"}
+            </p>
+          )}
+        </div>
+        <h1 className="text-4xl font-semibold sm:text-5xl leading-none tracking-tight">
           Ask the <span className="text-accent italic">Handbook</span>
         </h1>
         <p className="mt-3 max-w-xl text-soft">
@@ -182,7 +200,7 @@ function ReplyView({ reply }: { reply: Reply }) {
         </>
       )}
       <p className="mt-2 font-mono text-xs text-soft">
-        {reply.provider === "fixture" ? "offline demo (no model key)" : "gemini"} · best match {reply.topScore.toFixed(2)}
+        {reply.provider === "fixture" ? "demo mode (no key)" : "live (gemini)"} · best match {reply.topScore.toFixed(2)}
       </p>
     </div>
   );

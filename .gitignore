@@ -34,9 +34,6 @@ yarn-error.log*
 .env*
 !.env.example
 
-# index built with a live key (rebuild with npm run ingest)
-/data/index.gemini.db
-
 # vercel
 .vercel
 

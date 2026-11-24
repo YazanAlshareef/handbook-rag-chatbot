@@ -9,7 +9,7 @@ sequenceDiagram
   participant Chunk as lib/chunk.ts
   participant LLM as lib/llm.ts provider
   participant Store as lib/store.ts
-  participant DB as data/index.provider.db
+  participant DB as data/index.provider.json
 
   Dev->>Ingest: npm run ingest
   Ingest->>LLM: getProvider(name)
@@ -21,11 +21,8 @@ sequenceDiagram
   end
   Ingest->>LLM: embed(chunks.map(embedText), "doc")
   LLM-->>Ingest: vectors
-  Ingest->>DB: rmSync old file
-  Ingest->>Store: createStore(path, dim, name)
-  Store->>DB: create meta, chunks, vec tables
-  Ingest->>Store: addChunks(db, chunks, vectors)
-  Store->>DB: insert rows in one transaction
+  Ingest->>Store: writeStore(path, dim, name, chunks, vectors)
+  Store->>DB: write one JSON file
   Ingest-->>Dev: wrote index
 ```
 

@@ -1,67 +1,53 @@
-// Vector store: one SQLite file. Rows in `chunks`, vectors in a sqlite-vec `vec0` table.
-import { DatabaseSync } from "node:sqlite";
-import * as sqliteVec from "sqlite-vec";
+// Vector store: one JSON file per provider, loaded into memory, searched with plain cosine similarity.
+// Pure JS on purpose: no native extension, so it runs the same on a laptop and on Vercel serverless.
+// shortcut: brute force over every chunk, fine for a few hundred; use an ANN index past ~50k.
+import fs from "node:fs";
 import type { Chunk } from "./chunk";
 
 export type Hit = Chunk & { id: number; score: number };
 
-function load(path: string, readOnly: boolean): DatabaseSync {
-  const db = new DatabaseSync(path, { allowExtension: true, readOnly });
-  sqliteVec.load(db);
-  return db;
-}
+type Snapshot = { provider: string; dim: number; chunks: Chunk[]; vectors: string[] }; // vectors: base64 float32
 
-export function openStore(path: string): DatabaseSync {
-  return load(path, true);
-}
+export type Store = { provider: string; dim: number; chunks: Chunk[]; vecs: Float32Array[]; norms: number[] };
 
-export function createStore(path: string, dim: number, provider: string): DatabaseSync {
+const norm = (v: Float32Array) => Math.hypot(...v) || 1;
+
+export function writeStore(path: string, dim: number, provider: string, chunks: Chunk[], vectors: number[][]): void {
   if (!Number.isInteger(dim) || dim <= 0) throw new Error("bad dimension");
-  const db = load(path, false);
-  db.exec(`
-    create table meta(key text primary key, value text);
-    create table chunks(id integer primary key, doc_id text, doc_title text, section text, text text);
-    create virtual table vec using vec0(embedding float[${dim}] distance_metric=cosine);
-  `);
-  const m = db.prepare("insert into meta values (?, ?)");
-  m.run("provider", provider);
-  m.run("dim", String(dim));
-  return db;
-}
-
-const bytes = (v: number[]) => new Uint8Array(new Float32Array(v).buffer);
-
-export function addChunks(db: DatabaseSync, chunks: Chunk[], vectors: number[][]): void {
   if (chunks.length !== vectors.length) throw new Error("chunks and vectors differ in length");
-  const addChunk = db.prepare("insert into chunks values (?, ?, ?, ?, ?)");
-  const addVec = db.prepare("insert into vec(rowid, embedding) values (?, ?)");
-  db.exec("begin");
-  try {
-    chunks.forEach((c, i) => {
-      const id = BigInt(i + 1); // vec0 wants integer rowids passed as BigInt
-      addChunk.run(id, c.docId, c.docTitle, c.section, c.text);
-      addVec.run(id, bytes(vectors[i]));
-    });
-    db.exec("commit");
-  } catch (e) {
-    db.exec("rollback");
-    throw e;
-  }
+  if (vectors.some((v) => v.length !== dim)) throw new Error("vector length differs from dim");
+  const snap: Snapshot = {
+    provider,
+    dim,
+    chunks,
+    vectors: vectors.map((v) => Buffer.from(new Float32Array(v).buffer).toString("base64")),
+  };
+  fs.writeFileSync(path, JSON.stringify(snap));
 }
 
-export function getMeta(db: DatabaseSync, key: string): string | undefined {
-  const row = db.prepare("select value from meta where key = ?").get(key) as { value: string } | undefined;
-  return row?.value;
-}
-
-// score = cosine similarity (1 - cosine distance), best first
-export function search(db: DatabaseSync, query: number[], k: number): Hit[] {
-  const rows = db
-    .prepare("select rowid, distance from vec where embedding match ? and k = ? order by distance")
-    .all(bytes(query), k) as { rowid: number | bigint; distance: number }[];
-  const get = db.prepare("select * from chunks where id = ?");
-  return rows.map((r) => {
-    const c = get.get(r.rowid) as { id: number; doc_id: string; doc_title: string; section: string; text: string };
-    return { id: c.id, docId: c.doc_id, docTitle: c.doc_title, section: c.section, text: c.text, score: 1 - r.distance };
+// throws if the file is missing (never creates one)
+export function openStore(path: string): Store {
+  const snap = JSON.parse(fs.readFileSync(path, "utf8")) as Snapshot;
+  const vecs = snap.vectors.map((b) => {
+    const buf = Buffer.from(b, "base64");
+    return new Float32Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
   });
+  if (vecs.length !== snap.chunks.length || vecs.some((v) => v.length !== snap.dim)) throw new Error("corrupt index");
+  return { provider: snap.provider, dim: snap.dim, chunks: snap.chunks, vecs, norms: vecs.map(norm) };
+}
+
+// score = cosine similarity, best first
+export function search(store: Store, query: number[], k: number): Hit[] {
+  if (query.length !== store.dim) throw new Error("query dimension differs from index");
+  const q = Float32Array.from(query);
+  const qn = norm(q);
+  const scored = store.vecs.map((v, i) => {
+    let dot = 0;
+    for (let j = 0; j < v.length; j++) dot += v[j] * q[j];
+    return { i, score: dot / (store.norms[i] * qn) };
+  });
+  return scored
+    .sort((a, b) => b.score - a.score)
+    .slice(0, k)
+    .map(({ i, score }) => ({ ...store.chunks[i], id: i + 1, score }));
 }

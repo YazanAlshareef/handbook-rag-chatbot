@@ -1,4 +1,6 @@
 // All tunable numbers live here so the README can point at one file.
+import fs from "node:fs";
+import path from "node:path";
 
 export const CHUNK_MAX_CHARS = 900; // ~200 tokens: one policy paragraph or a short list
 export const CHUNK_OVERLAP_CHARS = 150; // ~15%: keeps a sentence cut at the edge findable
@@ -13,8 +15,10 @@ export const REFUSAL = "I can't find that in the documents.";
 
 export type ProviderName = "gemini" | "fixture";
 
+// Unset LLM_PROVIDER: live Gemini only when a key is set AND its index file is shipped, else the offline demo.
 export function providerName(): ProviderName {
-  const v = (process.env.LLM_PROVIDER ?? "fixture").toLowerCase();
+  const auto = process.env.GEMINI_API_KEY && fs.existsSync(path.join(process.cwd(), "data", "index.gemini.json"));
+  const v = (process.env.LLM_PROVIDER || (auto ? "gemini" : "fixture")).toLowerCase();
   if (v === "gemini" || v === "fixture") return v;
   throw new Error(`LLM_PROVIDER must be "gemini" or "fixture", got "${v}"`);
 }

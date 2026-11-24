@@ -24,7 +24,7 @@ flowchart LR
     evalcli["scripts/eval.ts"]
   end
   docs[("data/docs/*.md")]
-  index[("data/index.provider.db<br/>SQLite + sqlite-vec")]
+  index[("data/index.provider.json<br/>in-memory vectors")]
   gemini["Gemini API<br/>@google/genai"]
   fixture["fixture provider<br/>offline, in lib/llm.ts"]
 
