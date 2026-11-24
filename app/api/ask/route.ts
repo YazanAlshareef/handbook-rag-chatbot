@@ -1,4 +1,5 @@
-import { MAX_BODY_BYTES, dailyLimit, MAX_QUESTION_CHARS, MIN_QUESTION_CHARS, rateLimitPerMinute } from "@/lib/config";
+import { connection } from "next/server";
+import { MAX_BODY_BYTES, dailyLimit, providerName, MAX_QUESTION_CHARS, MIN_QUESTION_CHARS, rateLimitPerMinute } from "@/lib/config";
 import { ask, getEngine } from "@/lib/rag";
 import { clientKey, dailyCap, rateLimit } from "@/lib/ratelimit";
 
@@ -22,6 +23,12 @@ async function readCapped(req: Request, max: number): Promise<string | null> {
     parts.push(value);
   }
   return Buffer.concat(parts).toString("utf8");
+}
+
+// which mode the page badge shows; reads env at request time, never the key itself
+export async function GET() {
+  await connection();
+  return json({ mode: providerName() === "gemini" ? "live" : "demo" });
 }
 
 export async function POST(req: Request) {
