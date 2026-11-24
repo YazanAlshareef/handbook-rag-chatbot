@@ -33,7 +33,7 @@ test("threshold 1.1 refuses everything; threshold 0 never refuses on score", asy
 });
 
 test("openStore fails on a missing index instead of creating an empty one", () => {
-  const missing = path.join(os.tmpdir(), `nope-${Date.now()}.db`);
+  const missing = path.join(os.tmpdir(), `nope-${Date.now()}.json`);
   assert.throws(() => openStore(missing));
   assert.equal(fs.existsSync(missing), false);
 });

@@ -1,8 +1,7 @@
 import path from "node:path";
-import type { DatabaseSync } from "node:sqlite";
 import { REFUSAL, TOP_K, minScore, providerName, type ProviderName } from "./config";
 import { getProvider, type Provider } from "./llm";
-import { getMeta, openStore, search } from "./store";
+import { openStore, search, type Store } from "./store";
 
 export type Citation = {
   n: number;
@@ -22,7 +21,7 @@ export type Answer = {
 };
 
 export function indexPath(name: ProviderName): string {
-  return path.join(process.cwd(), "data", `index.${name}.db`);
+  return path.join(process.cwd(), "data", `index.${name}.json`);
 }
 
 export function citedPassages(text: string, passages: Citation[]): Citation[] {
@@ -34,7 +33,7 @@ export function citedPassages(text: string, passages: Citation[]): Citation[] {
 export async function ask(
   question: string,
   provider: Provider,
-  db: DatabaseSync,
+  db: Store,
   threshold = minScore(provider.name),
 ): Promise<Answer> {
   const [qv] = await provider.embed([question], "query");
@@ -66,16 +65,15 @@ export async function ask(
 }
 
 // One provider + one open index per server process.
-let engine: { provider: Provider; db: DatabaseSync } | undefined;
+let engine: { provider: Provider; db: Store } | undefined;
 
 export function getEngine() {
   if (!engine) {
     const name = providerName();
     const provider = getProvider(name);
     const db = openStore(indexPath(name));
-    const built = getMeta(db, "provider");
-    if (built !== name || Number(getMeta(db, "dim")) !== provider.dim)
-      throw new Error(`index was built with "${built}"; run npm run ingest for "${name}"`);
+    if (db.provider !== name || db.dim !== provider.dim)
+      throw new Error(`index was built with "${db.provider}"; run npm run ingest for "${name}"`);
     engine = { provider, db };
   }
   return engine;
