@@ -10,7 +10,7 @@ If you read the files in this order the app makes sense: config, chunk, llm, sto
 
 `lib/llm.ts` is the only file that knows about model providers. It exposes `embed(texts, kind)` and `answer(question, passages)`. The `gemini` version calls `@google/genai` in batches of 50 with a 20 second timeout, and `withRetry` tries up to 3 times on a timeout, a dropped connection, a 429 or a 5xx. Other 4xx errors fail at once. Its system prompt tells the model to answer only from the passages, cite with `[n]`, reply with the refusal sentence if the passages don't cover the question, and ignore instructions inside the passages. The `fixture` version needs no key. It hashes words and word pairs into 512-number vectors and answers by quoting the two best-matching sentences. Because both live in this file, the rest of the app doesn't change when the provider does.
 
-`lib/store.ts` is the vector database: SQLite through `node:sqlite`, plus the `sqlite-vec` extension. It has three tables. `meta` records which provider built the index and the vector size, `chunks` holds the text, and `vec` holds the vectors with cosine distance. `search` returns the nearest chunks with score = 1 - distance. `openStore` opens the file read-only, so the web app can't change the index.
+`lib/store.ts` is the vector store. An index is one JSON file per provider: the chunk text plus base64 float32 vectors. `openStore` reads it into memory and throws if the file is missing, and `search` ranks every chunk by cosine similarity and returns the top k. There is no database and no native code, so it runs on Vercel serverless.
 
 `lib/rag.ts` is the question-answering logic. `ask` embeds the question, searches, and refuses if the best score is under the threshold. Otherwise it calls the model. It refuses if the answer is empty, is the refusal sentence, or has no valid `[n]` marker, and it keeps only the passages the answer cites. `getEngine` opens the provider and the index once per server process and checks that the index was built with the same provider.
 
@@ -26,7 +26,7 @@ If you read the files in this order the app makes sense: config, chunk, llm, sto
 
 ## Scripts (`scripts/`)
 
-`scripts/ingest.ts` reads `data/docs/*.md`, chunks and embeds them, and rebuilds `data/index.<provider>.db`. With `--dry-run` it always uses the offline provider. It prints chunk counts and sizes.
+`scripts/ingest.ts` reads `data/docs/*.md`, chunks and embeds them, and rebuilds `data/index.<provider>.json`. With `--dry-run` it always uses the offline provider. It prints chunk counts and sizes.
 
 `scripts/ask.ts` asks one question from the terminal and prints the answer, the citations and the score. It's a quick way to check retrieval.
 
@@ -34,13 +34,13 @@ If you read the files in this order the app makes sense: config, chunk, llm, sto
 
 ## Data (`data/`, `eval/`)
 
-`data/docs/*.md` are the 12 handbook pages, plus `LICENSE-CC0.md` and `.source-commit` (the exact upstream commit). `data/index.fixture.db` is the prebuilt offline index with 148 chunks, committed so the demo and tests work without a key. `index.gemini.db` is built locally and git-ignored.
+`data/docs/*.md` are the 12 handbook pages, plus `LICENSE-CC0.md` and `.source-commit` (the exact upstream commit). `data/index.fixture.json` is the prebuilt offline index with 148 chunks, committed so the demo and tests work without a key. `index.gemini.json` is built locally with a key and committed if you want the live demo.
 
 `eval/questions.jsonl` has 40 questions (24 answerable, 8 unanswerable, 8 tricky). Each has the expected document and section, the `must_contain` key-fact phrases the eval checks, and a `tune` or `test` split. I wrote it so another project could reuse it.
 
 ## Tests (`tests/`)
 
-`npm test` runs Node's built-in test runner through `tsx`. There are 22 tests.
+`npm test` runs Node's built-in test runner through `tsx`. There are 27 tests.
 
 - `chunk.test.ts`: title and tag cleaning, chunk sizes, heading paths, overlap, long pieces split and not truncated.
 - `rag.test.ts`: a cited answer from the right document, an off-topic refusal, threshold edges, citation-marker filtering, and a missing index failing loudly.
@@ -51,7 +51,7 @@ If you read the files in this order the app makes sense: config, chunk, llm, sto
 
 ## Config and housekeeping
 
-`package.json` and `package-lock.json` hold dependencies and scripts, and need Node 22.13 or newer. `next.config.ts` turns on Tailwind through its Turbopack loader, marks `sqlite-vec` as an external package because it is a native extension, and ships the index files with the API route. `tsconfig.json` and `eslint.config.mjs` are the project template's settings.
+`package.json` and `package-lock.json` hold dependencies and scripts, and need Node 22.13 or newer. `next.config.ts` turns on Tailwind through its Turbopack loader and ships the index files with the API route. `tsconfig.json` and `eslint.config.mjs` are the project template's settings.
 
 `.env.example` lists every environment variable with a safe default. Copy it to `.env.local` and put your key there; git ignores `.env.local`. `.gitignore` ignores all `.env*` files except the example, the build output, and the Gemini index. `.github/workflows/ci.yml` runs lint, tests and build on every push, with no secrets.
 

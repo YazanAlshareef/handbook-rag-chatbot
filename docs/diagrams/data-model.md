@@ -1,27 +1,23 @@
 # Data model
 
-The three tables in the SQLite index file. `vec` is a sqlite-vec `vec0` virtual table. Its rowid equals `chunks.id`. There is no declared foreign key.
+The index is one JSON file per provider, loaded into memory. `vectors[i]` is the base64 float32 vector for `chunks[i]`.
 
 ```mermaid
 erDiagram
-  chunks ||--|| vec : "same rowid"
-  meta {
-    text key PK
-    text value
+  index ||--o{ chunk : chunks
+  index {
+    text provider
+    integer dim
+    text_array vectors "base64 float32, same order as chunks"
   }
-  chunks {
-    integer id PK
-    text doc_id
-    text doc_title
+  chunk {
+    text docId
+    text docTitle
     text section
     text text
   }
-  vec {
-    integer rowid
-    float_array embedding
-  }
 ```
 
-`meta` holds the keys `provider` and `dim`. `getEngine()` checks them against the active provider before it serves questions. The embedding uses cosine distance.
+`getEngine()` checks `provider` and `dim` against the active provider before it serves questions. Search is brute-force cosine similarity.
 
 Sources: [lib/store.ts](../../lib/store.ts), [lib/rag.ts](../../lib/rag.ts).
