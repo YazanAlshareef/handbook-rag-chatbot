@@ -21,7 +21,6 @@ sequenceDiagram
   end
   Ingest->>LLM: embed(chunks.map(embedText), "doc")
   LLM-->>Ingest: vectors
-  Ingest->>DB: rmSync old file
   Ingest->>Store: writeStore(path, dim, name, chunks, vectors)
   Store->>DB: write one JSON file
   Ingest-->>Dev: wrote index
