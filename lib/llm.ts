@@ -167,7 +167,17 @@ function fixtureProvider(): Provider {
         });
       }
       if (!scored.length) return REFUSAL;
-      const top = scored.sort((a, b) => b.score - a.score).slice(0, 2);
+      // overlapping chunks can hold the same sentence; quote each sentence once
+      const seen = new Set<string>();
+      const top = scored
+        .sort((a, b) => b.score - a.score || a.n - b.n)
+        .filter((t) => {
+          const key = t.s.toLowerCase().replace(/\s+/g, " ");
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        })
+        .slice(0, 2);
       top.sort((a, b) => a.n - b.n || a.pos - b.pos);
       return top.map((t) => `${t.s} [${t.n}]`).join(" ");
     },
