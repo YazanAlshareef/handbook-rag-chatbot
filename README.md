@@ -64,7 +64,7 @@ The corpus is 12 pages of the [GSA-TTS handbook](https://github.com/GSA-TTS/hand
 
 ## Live demo
 
-Runs on Vercel serverless with no database and no native code. There is no live URL yet.
+Runs on Vercel serverless with no database and no native code. Live demo (demo mode, no key): https://handbook-rag-chatbot.vercel.app
 
 Deploy as a Demo (no key needed):
 
@@ -149,7 +149,7 @@ It's a weak result. The offline stand-in is lexical and extractive, so it sets a
 ## Limits
 
 - Not run with a live key. Live answer quality, citation behaviour and the Gemini threshold are untested.
-- Not deployed. I have not run it on Vercel. The JSON index removes the native binary, but the real deploy is untested.
+- Deployed on Vercel in demo mode only (link above). The live Gemini path has not run there, and the deploy has not been load-tested.
 - The rate limit is in memory, per server instance, and keyed on `x-forwarded-for`. On serverless each instance counts alone, and a caller can forge the header when no proxy sits in front. It slows abuse and does not stop it. A second cap, `RATE_LIMIT_PER_DAY` (default 500, also in memory per instance), limits total questions even when callers rotate the header.
 - No conversation memory. Each question stands alone.
 - Retrieval takes the top 4 chunks only, so a question that needs facts from many pages may get a partial answer.
