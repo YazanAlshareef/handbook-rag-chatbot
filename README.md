@@ -64,7 +64,7 @@ The corpus is 12 pages of the [GSA-TTS handbook](https://github.com/GSA-TTS/hand
 
 ## Live demo
 
-Runs on Vercel serverless with no database and no native code. There is no live URL yet.
+Runs on Vercel serverless with no database and no native code. Live demo (demo mode, no key): https://handbook-rag-chatbot.vercel.app
 
 Deploy as a Demo (no key needed):
 
