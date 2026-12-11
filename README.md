@@ -104,7 +104,7 @@ npm run ask -- "How many weeks of FMLA?" --dry-run   # one question from the ter
 npm run ingest -- --dry-run                          # rebuild the offline index
 npm run eval -- --dry-run                            # run the 40 eval questions
 npm run eval -- --dry-run --check                    # same, fail if a count drops below eval/baseline.fixture.json
-npm test                                             # 28 tests
+npm test                                             # 32 tests
 npm run lint
 npm run build
 ```

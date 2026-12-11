@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { TOP_K, minScore, providerName } from "../lib/config";
+import { compareToBaseline, type Baseline } from "../lib/evalcheck";
 import { ask, getEngine } from "../lib/rag";
 
 type Q = {
@@ -23,6 +24,10 @@ type Q = {
 async function main() {
   if (process.argv.includes("--dry-run")) process.env.LLM_PROVIDER = "fixture";
   const name = providerName();
+  const checking = process.argv.includes("--check"), writing = process.argv.includes("--write-baseline");
+  if (checking && writing) throw new Error("use --check or --write-baseline, not both");
+  // regression gate on the offline provider only: live model answers vary between runs
+  if ((checking || writing) && name !== "fixture") throw new Error("--check and --write-baseline need --dry-run (fixture provider)");
   const threshold = minScore(name);
   const qs: Q[] = fs
     .readFileSync(path.join(process.cwd(), "eval", "questions.jsonl"), "utf8")
@@ -87,25 +92,15 @@ async function main() {
   const all = (e: "answer" | "refuse") => rows.filter((x) => x.q.expect === e).map((x) => x.r.topScore);
   console.log(`\n(all questions) lowest answerable score ${Math.min(...all("answer")).toFixed(3)}, highest should-refuse score ${Math.max(...all("refuse")).toFixed(3)}`);
 
-  // regression gate on the offline provider only: live model answers vary between runs
-  const current = { all: counts(rows), test: counts(rows.filter((x) => x.q.split === "test")) };
+  const current: Baseline = { questions: rows.length, all: counts(rows), test: counts(rows.filter((x) => x.q.split === "test")) };
   const baselineFile = path.join(process.cwd(), "eval", "baseline.fixture.json");
-  const checking = process.argv.includes("--check"), writing = process.argv.includes("--write-baseline");
-  if ((checking || writing) && name !== "fixture") throw new Error("--check and --write-baseline need --dry-run (fixture provider)");
   if (writing) {
     fs.writeFileSync(baselineFile, JSON.stringify(current, null, 2) + "\n");
     console.log(`\nwrote ${path.relative(process.cwd(), baselineFile)}`);
   }
   if (checking) {
-    const base = JSON.parse(fs.readFileSync(baselineFile, "utf8")) as typeof current;
-    const drops: string[] = [], gains: string[] = [];
-    for (const split of ["all", "test"] as const)
-      for (const [k, v] of Object.entries(current[split]) as [keyof typeof current.all, number][]) {
-        const b = base[split]?.[k];
-        if (typeof b !== "number") drops.push(`${split}.${k}: missing from baseline`);
-        else if (v < b) drops.push(`${split}.${k}: ${b} -> ${v}`);
-        else if (v > b) gains.push(`${split}.${k}: ${b} -> ${v}`);
-      }
+    if (!fs.existsSync(baselineFile)) throw new Error("no eval/baseline.fixture.json: create it with --write-baseline");
+    const { drops, gains } = compareToBaseline(current, JSON.parse(fs.readFileSync(baselineFile, "utf8")) as Baseline);
     if (gains.length) console.log(`\nimproved (run with --write-baseline to keep): ${gains.join(", ")}`);
     if (drops.length) {
       console.error(`\nFAIL: eval counts dropped below the baseline: ${drops.join(", ")}`);
