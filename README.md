@@ -103,12 +103,13 @@ Other commands:
 npm run ask -- "How many weeks of FMLA?" --dry-run   # one question from the terminal
 npm run ingest -- --dry-run                          # rebuild the offline index
 npm run eval -- --dry-run                            # run the 40 eval questions
-npm test                                             # 27 tests
+npm run eval -- --dry-run --check                    # same, fail if a count drops below eval/baseline.fixture.json
+npm test                                             # 28 tests
 npm run lint
 npm run build
 ```
 
-GitHub Actions runs lint, tests and build on every push (`.github/workflows/ci.yml`). It needs no secrets.
+GitHub Actions runs lint, tests, the offline eval check and build on every push (`.github/workflows/ci.yml`). It needs no secrets. If a change improves the offline numbers, save them with `npm run eval -- --dry-run --write-baseline` and commit `eval/baseline.fixture.json`.
 
 ## Demo mode
 

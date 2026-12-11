@@ -1,0 +1,16 @@
+{
+  "all": {
+    "notRefused": 27,
+    "keyFact": 19,
+    "sourceRetrieved": 22,
+    "sourceCited": 20,
+    "refusedWhenShould": 7
+  },
+  "test": {
+    "notRefused": 20,
+    "keyFact": 13,
+    "sourceRetrieved": 17,
+    "sourceCited": 15,
+    "refusedWhenShould": 5
+  }
+}
