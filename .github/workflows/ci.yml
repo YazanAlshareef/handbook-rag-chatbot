@@ -20,4 +20,6 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm test
+      # offline eval (no key): fails if any count drops below eval/baseline.fixture.json
+      - run: npm run eval -- --dry-run --check
       - run: npm run build

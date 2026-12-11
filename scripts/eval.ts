@@ -1,10 +1,13 @@
 // npm run eval -- --dry-run     offline fixture provider
 // npm run eval                  uses LLM_PROVIDER from .env.local (needs a built index)
+// npm run eval -- --dry-run --check            fail if any count drops below eval/baseline.fixture.json (CI runs this)
+// npm run eval -- --dry-run --write-baseline   save the current counts as the new baseline
 // Prints: answered / correct (key fact in the answer) / cited, refusals, and a threshold sweep.
 // Questions marked split "tune" are for choosing the threshold; "test" are for reporting.
 import fs from "node:fs";
 import path from "node:path";
 import { TOP_K, minScore, providerName } from "../lib/config";
+import { compareToBaseline, type Baseline } from "../lib/evalcheck";
 import { ask, getEngine } from "../lib/rag";
 
 type Q = {
@@ -21,6 +24,10 @@ type Q = {
 async function main() {
   if (process.argv.includes("--dry-run")) process.env.LLM_PROVIDER = "fixture";
   const name = providerName();
+  const checking = process.argv.includes("--check"), writing = process.argv.includes("--write-baseline");
+  if (checking && writing) throw new Error("use --check or --write-baseline, not both");
+  // regression gate on the offline provider only: live model answers vary between runs
+  if ((checking || writing) && name !== "fixture") throw new Error("--check and --write-baseline need --dry-run (fixture provider)");
   const threshold = minScore(name);
   const qs: Q[] = fs
     .readFileSync(path.join(process.cwd(), "eval", "questions.jsonl"), "utf8")
@@ -43,6 +50,17 @@ async function main() {
     const correct = q.expect === "answer" && !refused && (q.must_contain ?? []).every((f) => lower.includes(f));
     rows.push({ q, r, refused, sourceOk, retrievedOk, correct });
   }
+
+  const counts = (set: Row[]) => {
+    const should = set.filter((x) => x.q.expect === "answer");
+    return {
+      notRefused: should.filter((x) => !x.refused).length,
+      keyFact: should.filter((x) => x.correct).length,
+      sourceRetrieved: should.filter((x) => x.retrievedOk).length,
+      sourceCited: should.filter((x) => !x.refused && x.sourceOk).length,
+      refusedWhenShould: set.filter((x) => x.q.expect === "refuse" && x.refused).length,
+    };
+  };
 
   const report = (label: string, set: Row[]) => {
     const should = set.filter((x) => x.q.expect === "answer");
@@ -73,6 +91,22 @@ async function main() {
   }
   const all = (e: "answer" | "refuse") => rows.filter((x) => x.q.expect === e).map((x) => x.r.topScore);
   console.log(`\n(all questions) lowest answerable score ${Math.min(...all("answer")).toFixed(3)}, highest should-refuse score ${Math.max(...all("refuse")).toFixed(3)}`);
+
+  const current: Baseline = { questions: rows.length, all: counts(rows), test: counts(rows.filter((x) => x.q.split === "test")) };
+  const baselineFile = path.join(process.cwd(), "eval", "baseline.fixture.json");
+  if (writing) {
+    fs.writeFileSync(baselineFile, JSON.stringify(current, null, 2) + "\n");
+    console.log(`\nwrote ${path.relative(process.cwd(), baselineFile)}`);
+  }
+  if (checking) {
+    if (!fs.existsSync(baselineFile)) throw new Error("no eval/baseline.fixture.json: create it with --write-baseline");
+    const { drops, gains } = compareToBaseline(current, JSON.parse(fs.readFileSync(baselineFile, "utf8")) as Baseline);
+    if (gains.length) console.log(`\nimproved (run with --write-baseline to keep): ${gains.join(", ")}`);
+    if (drops.length) {
+      console.error(`\nFAIL: eval counts dropped below the baseline: ${drops.join(", ")}`);
+      process.exitCode = 1;
+    } else console.log("\ncheck: no count below the baseline");
+  }
 }
 
 main().catch((e) => {
