@@ -1,7 +1,10 @@
 import { connection } from "next/server";
-import { MAX_BODY_BYTES, dailyLimit, providerName, MAX_QUESTION_CHARS, MIN_QUESTION_CHARS, rateLimitPerMinute } from "@/lib/config";
+import { ASK_BUDGET_MS, MAX_BODY_BYTES, dailyLimit, providerName, MAX_QUESTION_CHARS, MIN_QUESTION_CHARS, rateLimitPerMinute } from "@/lib/config";
 import { ask, getEngine } from "@/lib/rag";
 import { clientKey, dailyCap, rateLimit } from "@/lib/ratelimit";
+
+// hard stop on Vercel; ASK_BUDGET_MS keeps a normal slow request well inside it
+export const maxDuration = 60;
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
@@ -60,7 +63,7 @@ export async function POST(req: Request) {
 
   try {
     const { provider, db } = getEngine();
-    const r = await ask(q, provider, db);
+    const r = await ask(q, provider, db, undefined, Date.now() + ASK_BUDGET_MS);
     // `retrieved` is for eval/debugging and is not sent to the browser
     return json({
       answer: r.answer,
