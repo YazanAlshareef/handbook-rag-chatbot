@@ -41,6 +41,7 @@ Diagrams live on the `docs/diagrams` branch, in `docs/diagrams/` (architecture.m
 ### Status
 
 All branches are local. Nothing is pushed or merged. They await the owner's approval.
+(Superseded: see the 2026-12-12 status update below.)
 
 ## 2026-12-12, status update
 
@@ -50,7 +51,7 @@ The three cycle 1 branches above (citation markers `[1, 2]`, refusal tests, depl
 |---|---|
 | 1. One request could hold a worker for minutes | Done in #7: each question has a 35 second budget shared by both model calls and their retries; the route sets `maxDuration` 60 |
 | 2. Failed requests still use the daily cap | Open. A failed model call may still have cost money, so not counting it is debatable |
-| 3. Rate limit "unknown" bucket and key eviction | Open. Low value while the app runs on Vercel, which sets the client address header |
+| 3. Rate limit "unknown" bucket and key eviction | Open. Low value while the app runs on Vercel, which overwrites `x-forwarded-for` with the client address (lib/ratelimit.ts), so requests rarely fall into the "unknown" bucket |
 | 4. Prompt did not escape passages or fence the question | Done in #6: passages, labels and the question are escaped and the question sits in `<question>` tags |
 | 5. Offline eval not in CI | Done in #5: CI runs the eval with `--check` against `eval/baseline.fixture.json` and fails on a drop or a change in question count |
 
