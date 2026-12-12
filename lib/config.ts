@@ -11,6 +11,11 @@ export const MAX_QUESTION_CHARS = 500;
 export const MIN_QUESTION_CHARS = 3;
 export const MAX_BODY_BYTES = 4096;
 
+// One question makes two model calls (embed, answer), each up to 20 s per attempt with retries.
+// No new attempt starts after this budget, so a request ends within about budget + one attempt
+// (35 + 20 = 55 s), under the route's maxDuration of 60 s.
+export const ASK_BUDGET_MS = 35_000;
+
 export const REFUSAL = "I can't find that in the documents.";
 
 export type ProviderName = "gemini" | "fixture";

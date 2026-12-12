@@ -29,3 +29,22 @@ test("does not retry a 400 or 401", async () => {
   await assert.rejects(withRetry(t.fn, 3, 1));
   assert.equal(t.calls(), 1);
 });
+
+test("makes no attempt once the deadline has passed", async () => {
+  const t = failing([]);
+  await assert.rejects(withRetry(t.fn, 3, 1, Date.now() - 1), /time budget/);
+  assert.equal(t.calls(), 0);
+});
+
+test("skips a retry whose wait would end past the deadline", async () => {
+  const t = failing([new Error("timeout")]);
+  // first retry waits 2 x 1000 ms, but only 500 ms are left
+  await assert.rejects(withRetry(t.fn, 3, 1000, Date.now() + 500), /timeout/);
+  assert.equal(t.calls(), 1);
+});
+
+test("retries as before when the deadline is far away", async () => {
+  const t = failing([{ status: 503 }, { status: 503 }]);
+  assert.equal(await withRetry(t.fn, 3, 1, Date.now() + 60_000), "ok");
+  assert.equal(t.calls(), 3);
+});

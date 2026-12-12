@@ -28,3 +28,21 @@ test("control: a valid marker is not refused", async () => {
   assert.equal(r.refused, false);
   assert.deepEqual(r.citations.map((c) => c.n), [1]);
 });
+
+test("passes the deadline to both model calls", async () => {
+  const seen: (number | undefined)[] = [];
+  const base = getProvider("fixture");
+  const p: Provider = {
+    ...base,
+    embed: async (texts, kind, deadline) => {
+      seen.push(deadline);
+      return base.embed(texts, kind);
+    },
+    answer: async (_q, _p, deadline) => {
+      seen.push(deadline);
+      return "Every 90 days [1].";
+    },
+  };
+  await ask(q, p, db, 0, 12345);
+  assert.deepEqual(seen, [12345, 12345]);
+});

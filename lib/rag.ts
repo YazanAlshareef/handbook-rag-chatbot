@@ -35,8 +35,9 @@ export async function ask(
   provider: Provider,
   db: Store,
   threshold = minScore(provider.name),
+  deadline = Infinity,
 ): Promise<Answer> {
-  const [qv] = await provider.embed([question], "query");
+  const [qv] = await provider.embed([question], "query", deadline);
   const hits = search(db, qv, TOP_K);
   const topScore = hits[0]?.score ?? 0;
   const retrieved: Citation[] = hits.map((h, i) => ({
@@ -54,6 +55,7 @@ export async function ask(
   const text = await provider.answer(
     question,
     cites.map((c) => ({ n: c.n, label: `${c.docTitle} > ${c.section}`, text: c.text })),
+    deadline,
   );
   if (!text || text.includes(REFUSAL)) return { ...base, answer: REFUSAL, refused: true, citations: [] };
 

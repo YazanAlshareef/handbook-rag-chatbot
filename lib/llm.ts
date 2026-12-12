@@ -12,8 +12,9 @@ export type Passage ={ n: number; label: string; text: string };
 export interface Provider {
   name: ProviderName;
   dim: number;
-  embed(texts: string[], kind: "doc" | "query"): Promise<number[][]>;
-  answer(question: string, passages: Passage[]): Promise<string>;
+  // deadline (ms since epoch): no new attempt or retry starts after it
+  embed(texts: string[], kind: "doc" | "query", deadline?: number): Promise<number[][]>;
+  answer(question: string, passages: Passage[], deadline?: number): Promise<string>;
 }
 
 export function getProvider(name: ProviderName = providerName()): Provider {
@@ -42,7 +43,7 @@ function geminiProvider(): Provider {
   return {
     name: "gemini",
     dim: GEMINI_DIM,
-    async embed(texts, kind) {
+    async embed(texts, kind, deadline) {
       const out: number[][] = [];
       for (let i = 0; i < texts.length; i += 50) {
         const batch = texts.slice(i, i + 50);
@@ -55,6 +56,9 @@ function geminiProvider(): Provider {
               taskType: kind === "doc" ? "RETRIEVAL_DOCUMENT" : "RETRIEVAL_QUERY",
             },
           }),
+          3,
+          1000,
+          deadline,
         );
         const vals = res.embeddings?.map((e) => e.values ?? []) ?? [];
         if (vals.length !== batch.length || vals.some((v) => v.length !== GEMINI_DIM))
@@ -63,13 +67,17 @@ function geminiProvider(): Provider {
       }
       return out;
     },
-    async answer(question, passages) {
-      const res = await withRetry(() =>
-        ai.models.generateContent({
-          model: chatModel,
-          contents: buildPrompt(question, passages),
-          config: { systemInstruction: SYSTEM, temperature: 0.2, maxOutputTokens: 600 },
-        }),
+    async answer(question, passages, deadline) {
+      const res = await withRetry(
+        () =>
+          ai.models.generateContent({
+            model: chatModel,
+            contents: buildPrompt(question, passages),
+            config: { systemInstruction: SYSTEM, temperature: 0.2, maxOutputTokens: 600 },
+          }),
+        3,
+        1000,
+        deadline,
       );
       return (res.text ?? "").trim();
     },
@@ -95,15 +103,24 @@ export function buildPrompt(question: string, passages: Passage[]): string {
 
 // Retry rate limits (429), server errors (5xx) and errors with no HTTP status (timeout, dropped
 // connection). Other 4xx errors (bad key, bad request) will not change on a second try.
-export async function withRetry<T>(fn: () => Promise<T>, tries = 3, baseDelayMs = 1000): Promise<T> {
+// With a deadline, no attempt starts after it and no retry is made whose wait would end past it,
+// so one question cannot hold a request for minutes. An attempt already running is not cut short.
+export async function withRetry<T>(
+  fn: () => Promise<T>,
+  tries = 3,
+  baseDelayMs = 1000,
+  deadline = Infinity,
+): Promise<T> {
   for (let i = 1; ; i++) {
+    if (Date.now() >= deadline) throw new Error("time budget for this question used up");
     try {
       return await fn();
     } catch (e) {
       const status = (e as { status?: number }).status;
       const retryable = status === undefined || status === 429 || status >= 500;
-      if (i >= tries || !retryable) throw e;
-      await new Promise((r) => setTimeout(r, baseDelayMs * 2 ** i));
+      const wait = baseDelayMs * 2 ** i;
+      if (i >= tries || !retryable || Date.now() + wait >= deadline) throw e;
+      await new Promise((r) => setTimeout(r, wait));
     }
   }
 }

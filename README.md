@@ -84,6 +84,7 @@ Limits on the demo:
 
 - The live Gemini path is not run with a live key. The 0.6 Gemini threshold is an uncalibrated guess.
 - Rate limiting is in memory: 10 questions per minute per IP and 500 per day in total, counted per serverless instance, so it resets on cold starts and instances do not share counts. It slows casual abuse. Use a shared store such as Redis for a hard limit.
+- One question gets a 35-second time budget. Model calls are retried on timeouts, 429 and 5xx, but no attempt or retry starts after the budget, so a request ends within about 55 seconds (the route allows 60).
 - Questions are capped at 500 characters and request bodies at 4 KB.
 - Demo mode answers are extractive and lexical, so paraphrased questions are often refused.
 
@@ -104,7 +105,7 @@ npm run ask -- "How many weeks of FMLA?" --dry-run   # one question from the ter
 npm run ingest -- --dry-run                          # rebuild the offline index
 npm run eval -- --dry-run                            # run the 40 eval questions
 npm run eval -- --dry-run --check                    # same, fail if a count drops below eval/baseline.fixture.json
-npm test                                             # 32 tests
+npm test                                             # 39 tests
 npm run lint
 npm run build
 ```
