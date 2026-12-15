@@ -167,7 +167,7 @@ export default function Page() {
       </form>
 
       <footer className="border-t border-rule py-4 font-mono text-xs text-soft">
-        Corpus: GSA-TTS handbook, US government work, public domain (CC0 1.0).
+        Corpus: GSA-TTS handbook, US government work, public domain (CC0 1.0). Independent demo, not affiliated with GSA. Answers can be wrong: check the cited passage, and do not treat them as HR or legal advice.
       </footer>
     </div>
   );
